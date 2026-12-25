@@ -482,10 +482,9 @@ class MemoryAdaptiveDispatcher(BaseDispatcher):
             drain_start = time.time()
             while not self.task_queue.empty() and time.time() - drain_start < 5.0:  # 5 second safety timeout
                 try:
-                    # Get item from queue with timeout
-                    priority, (url, task_id, retry_count, enqueue_time) = await asyncio.wait_for(
-                        self.task_queue.get(), timeout=0.1
-                    )
+                    # The queue is not empty, so take the item directly instead of
+                    # wrapping every get() in asyncio.wait_for()
+                    priority, (url, task_id, retry_count, enqueue_time) = self.task_queue.get_nowait()
                     
                     # Calculate new priority based on current wait time
                     current_time = time.time()
@@ -499,8 +498,7 @@ class MemoryAdaptiveDispatcher(BaseDispatcher):
                     if self.monitor and task_id in self.monitor.stats:
                         self.monitor.update_task(task_id, wait_time=wait_time)
                         
-                except asyncio.TimeoutError:
-                    # Queue might be empty or very slow
+                except asyncio.QueueEmpty:
                     break
         except Exception as e:
             # If anything goes wrong, make sure we refill the queue with what we've got
@@ -525,7 +523,7 @@ class MemoryAdaptiveDispatcher(BaseDispatcher):
         
         # Refill the queue with updated priorities
         for item in temp_items:
-            await self.task_queue.put(item)
+            self.task_queue.put_nowait(item)
                 
     async def run_urls_stream(
         self,
